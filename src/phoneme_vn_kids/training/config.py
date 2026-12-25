@@ -48,7 +48,7 @@ class MinioStorageConfig:
     endpoint: str = "https://minio.your-domain.com"
     access_key: str = "YOUR_MINIO_ACCESS_KEY"
     secret_key: str = "YOUR_MINIO_SECRET_KEY"
-    bucket: str = "phoneme-training"
+    bucket: str = "phoneme"
     prefix: str = "phoneme-vn-kids-v1"
     region: str = "us-east-1"
     verify_ssl: bool = True

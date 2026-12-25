@@ -22,7 +22,7 @@ minio:
   endpoint: "${MINIO_ENDPOINT:-https://minio.your-domain.com}"
   access_key: "${MINIO_ACCESS_KEY:-YOUR_MINIO_ACCESS_KEY}"
   secret_key: "${MINIO_SECRET_KEY:-YOUR_MINIO_SECRET_KEY}"
-  bucket: "${MINIO_BUCKET:-phoneme-training}"
+  bucket: "${MINIO_BUCKET:-phoneme}"
   prefix: "${MINIO_PREFIX:-phoneme-vn-kids-v1}"
   region: "${MINIO_REGION:-us-east-1}"
   verify_ssl: "${MINIO_VERIFY_SSL:-true}"

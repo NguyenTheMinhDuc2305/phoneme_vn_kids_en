@@ -1,0 +1,101 @@
+# ==============================================================================
+# Colab T4 Training Config — HuBERT-Base + Mini-GOPT (41 Standard US-IPA)
+# Standalone configuration for `phoneme_vn_kids`
+# Environment variables override placeholders automatically (see colab_train_t4.ipynb).
+# ==============================================================================
+
+experiment_name: "${EXPERIMENT_NAME:-phoneme-vn-kids-hubert-gopt-v1}"
+seed: 42
+work_dir: "${WORK_DIR:-/content/work}"
+
+huggingface:
+  # Private cleaned Educa VN-Kids dataset (created by scripts/prepare_and_upload_data.py)
+  educa_dataset_repo: "${HF_DATASET_REPO:-NgTMDuc/phoneme-vn-kids-en-clean}"
+  educa_dataset_revision: "${HF_DATASET_REVISION:-v1-3000}"
+  # Public CC-BY-4.0 phoneme-level dataset for multi-task Mini-GOPT supervision
+  speechocean_dataset_repo: "mispeech/speechocean762"
+  # Base SSL backbone (Apache-2.0 / MIT)
+  base_backbone_repo: "${BASE_BACKBONE_REPO:-facebook/hubert-base-ls960}"
+  # Optional: push exported Selective INT8 ONNX bundle to a PRIVATE HF model repo
+  output_model_repo: "${HF_OUTPUT_MODEL_REPO:-}"
+  push_onnx_to_hf: false
+
+minio:
+  enabled: "${MINIO_ENABLED:-true}"
+  endpoint: "${MINIO_ENDPOINT:-https://minio.your-domain.com}"
+  access_key: "${MINIO_ACCESS_KEY:-YOUR_MINIO_ACCESS_KEY}"
+  secret_key: "${MINIO_SECRET_KEY:-YOUR_MINIO_SECRET_KEY}"
+  bucket: "${MINIO_BUCKET:-phoneme-training}"
+  prefix: "${MINIO_PREFIX:-phoneme-vn-kids-v1}"
+  region: "${MINIO_REGION:-us-east-1}"
+  verify_ssl: "${MINIO_VERIFY_SSL:-true}"
+
+wandb:
+  enabled: "${WANDB_ENABLED:-true}"
+  project: "${WANDB_PROJECT:-phoneme-vn-kids}"
+  entity: "${WANDB_ENTITY:-}"
+  run_name: "${WANDB_RUN_NAME:-hubert-base-minigopt-t4-v1}"
+  tags:
+    - "hubert-base"
+    - "mini-gopt"
+    - "vn-kids"
+    - "ipa-41"
+    - "colab-t4"
+
+checkpoint:
+  # Periodic checkpointing for Colab T4 disconnect safety (auto-resumes via latest.json)
+  auto_resume: true
+  fallback_local_dir: "${FALLBACK_CKPT_DIR:-/content/work/checkpoints}"
+  save_every_n_steps: 100
+  save_every_n_minutes: 15.0
+  keep_last_k: 4
+
+data:
+  sample_rate: 16000
+  max_audio_sec: 10.5
+  educa_min_score_for_ctc: 60.0       # Stage 1 CTC adapts on cleaner Educa + all SO762
+  speechocean_repeat_factor: 1        # Balance 2,500 SO762 vs 2,695 Educa train clips
+  num_workers: 2
+
+stage1_encoder:
+  enabled: true
+  epochs: 8
+  batch_size: 8                       # Fits comfortably in Colab T4 15GB VRAM with FP16 + grad_ckpt
+  grad_accum_steps: 4                 # Effective batch size = 32
+  learning_rate: 1.0e-4
+  head_learning_rate: 5.0e-4
+  weight_decay: 0.01
+  warmup_ratio: 0.10
+  max_grad_norm: 1.0
+  freeze_feature_extractor: true
+  freeze_transformer_layers: 4        # Freeze bottom 4 layers on 5-7h data; fine-tune top 8 layers
+  gradient_checkpointing: true
+  use_fp16: true
+  spec_augment: true
+  eval_every_n_epochs: 1
+
+stage2_gopt:
+  enabled: true
+  epochs: 30
+  batch_size: 32
+  learning_rate: 1.0e-3
+  weight_decay: 1.0e-4
+  d_model: 128
+  nhead: 4
+  num_layers: 3
+  dim_feedforward: 256
+  dropout: 0.15
+  # Multi-task loss weights (Speechocean762 gold + Educa utterance & feedback weak supervision)
+  loss_w_so762_phone: 1.0
+  loss_w_so762_utt: 0.35
+  loss_w_educa_utt: 0.25
+  loss_w_educa_weak_margin: 0.45
+  weak_margin_delta: 0.55             # Enforce score(good_phone) - score(weak_phone) >= 0.55
+  weak_phone_ceiling: 1.25            # Push feedback-flagged weak phones <= 1.25 / 2.0
+
+export_onnx:
+  enabled: true
+  opset_version: 17
+  quantize_selective_int8: true       # MatMul/Gemm QUInt8, Conv1d FP32 (best CPU speed/PCC)
+  upload_to_minio: true
+  cpu_eval_threads: 4

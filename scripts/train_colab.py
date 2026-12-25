@@ -119,7 +119,6 @@ def main() -> None:
                 valid_samples=s1_valid,
                 ckpt_mgr=ckpt_mgr,
                 tracker=tracker,
-                reset_stage2=args.reset_stage2,
             )
         elif not stage1_best_ckpt.exists():
             ptr1 = ckpt_mgr.get_latest_pointer("stage1_encoder")

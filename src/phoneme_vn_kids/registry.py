@@ -25,6 +25,18 @@ class ModelSpec:
 
 CANDIDATE_MODELS: List[ModelSpec] = [
     ModelSpec(
+        key="vn_kids_hubert_gopt_v2",
+        display_name="VN-Kids HuBERT-Base + Mini-GOPT v2 (Ours, Good-Floor + Selective INT8)",
+        family="HuBERT-Base (12-layer VN-Kids Tuned + GOPT v2)",
+        params_m=95.0,
+        hf_repo_id="local/minio:phoneme",
+        engine_type="opengop_onnx",
+        precision="selective_int8",
+        vocab_type="arpabet",
+        license="Apache-2.0",
+        notes="Ver 2 with good_phone_floor=1.75 + high_score_phone_floor=1.70 (full 0..100 phoneme scale)",
+    ),
+    ModelSpec(
         key="vn_kids_hubert_gopt_v1",
         display_name="VN-Kids HuBERT-Base + Mini-GOPT v1 (Ours, Selective INT8)",
         family="HuBERT-Base (12-layer VN-Kids Tuned + GOPT)",

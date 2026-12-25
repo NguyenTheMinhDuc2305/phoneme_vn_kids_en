@@ -40,6 +40,19 @@ class CalibrationProfile:
         return round(float(np.interp(x, xs, ys)), 2)
 
 
+# Empirically tuned for Ver 2 (`vn_kids_hubert_gopt_v2`) whose raw output already spans [0..100]
+# (GOOD median=94.8, WEAK median=67.4, Utt PCC=0.8327) -> preserve exact raw score with clean 3-tier thresholds.
+V2_VN_KIDS_CALIBRATION = CalibrationProfile(
+    name="v2_vn_kids_direct",
+    phone_anchors=((0.0, 0.0), (100.0, 100.0)),
+    word_mean_weight=0.80,
+    word_min_weight=0.20,
+    utt_model_weight=1.0,
+    utt_word_weight=0.0,
+    green_threshold=80.0,
+    yellow_threshold=65.0,
+)
+
 # Empirically fitted to Ver 1 (`vn_kids_hubert_gopt_v1`) on 60 Educa VN-Kids utterances
 # where GOOD words spanned p50=55.1..p90=67.2 and WEAK words had p50=3.2.
 VER1_VN_KIDS_CALIBRATION = CalibrationProfile(
@@ -73,6 +86,7 @@ IDENTITY_CALIBRATION = CalibrationProfile(
 )
 
 CALIBRATION_PROFILES: Dict[str, CalibrationProfile] = {
+    "v2": V2_VN_KIDS_CALIBRATION,
     "ver1": VER1_VN_KIDS_CALIBRATION,
     "gentle": GENTLE_KIDS_CALIBRATION,
     "raw": IDENTITY_CALIBRATION,

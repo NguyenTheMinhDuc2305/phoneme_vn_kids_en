@@ -25,7 +25,7 @@ from phoneme_vn_kids.vad import load_default_vad
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="CPU-only ONNX English Phoneme Scoring PoC")
-    parser.add_argument("--model", default="vn_kids_hubert_gopt_v1", help="Model key from registry")
+    parser.add_argument("--model", default="vn_kids_hubert_gopt_v2", help="Model key from registry")
     parser.add_argument("--audio", required=True, help="Path to input WAV/FLAC audio file")
     parser.add_argument("--text", required=True, help="Target English sentence read by the student")
     parser.add_argument("--threads", type=int, default=4, help="ONNX Runtime CPU intra-op threads")
@@ -36,8 +36,8 @@ def main() -> None:
     parser.add_argument(
         "--calibration",
         choices=list(CALIBRATION_PROFILES.keys()),
-        default="ver1",
-        help="Post-process calibration profile (ver1 | gentle | raw)",
+        default="v2",
+        help="Post-process calibration profile (v2 | ver1 | gentle | raw)",
     )
     parser.add_argument(
         "--models-dir",

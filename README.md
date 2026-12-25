@@ -12,6 +12,7 @@ A standalone English pronunciation assessment system at the **phoneme, word, and
 ## Project Structure
 ```text
 phoneme_vn_kids/
+├── Dockerfile                         # CPU-only production container image (Python 3.12 + ffmpeg + FastAPI)
 ├── configs/
 │   └── train_hubert_gopt_t4.yaml      # Colab T4 training config (HF, MinIO, W&B, periodic checkpoints)
 ├── docs/
@@ -28,12 +29,15 @@ phoneme_vn_kids/
 │   ├── benchmark_vad_ab.py            # A/B benchmark for Hybrid Silero VAD ONNX on Educa clips
 │   ├── prepare_and_upload_data.py     # Crash-safe wave cleaner from MongoDB -> Private HF paired shards
 │   ├── train_colab.py                 # CLI training runner (Stage 1 / Stage 2 / Selective INT8 ONNX export)
+│   ├── run_api.py                     # CPU-only FastAPI server launcher (`POST /check`, `GET /health`)
 │   └── infer_cli.py                   # CPU-only CLI pronunciation scorer for a single audio file + prompt
 ├── src/phoneme_vn_kids/
 │   ├── audio.py                       # 16kHz mono audio loading, polyphase resampling, normalization
 │   ├── vad.py                         # Kids-Safe Hybrid Silero VAD ONNX (2.1 MB) + energy rescue
 │   ├── g2p.py                         # CMUdict G2P + OOV fallback + ARPAbet <-> IPA mapping
 │   ├── ipa_standard.py                # Strict 41-symbol International US-IPA inventory
+│   ├── postprocess.py                 # Monotonic calibration, 3-level colors, star ratings, US-IPA-41 JSON
+│   ├── api.py                         # CPU-only FastAPI service (`POST /check`, `GET /health`, `GET /docs`)
 │   ├── alignment.py                   # Pure-NumPy CTC Viterbi forced alignment + CTC-GOP
 │   ├── converter.py                   # CPU ONNX exporter & Selective INT8 quantizer (MatMul/Gemm QUInt8)
 │   ├── engines.py                     # CtcGopOnnxEngine + load_engine() factory
@@ -134,3 +138,22 @@ Scale incrementally to a new batch (automatically resumes via `registry.sqlite`,
    - **Stage 1 (`HuBERT-Base` CTC + SUPERB):** FP16 AMP + gradient checkpointing on mixed Speechocean762 + Educa VN-Kids audio, saving periodic checkpoints every `100` steps / `15` minutes / epoch end.
    - **Stage 2 (`Mini-GOPT` Multi-Task Scorer):** Trained jointly on Speechocean762 gold phoneme/utterance labels + Educa utterance Huber loss + pairwise weak-vs-good margin loss mined from teacher feedback.
    - **Export Selective INT8 ONNX:** Produces `encoder_ctc_superb_int8.onnx` (~120 MB) + `mini_gopt_scorer.onnx` (~1.2 MB) + `model_config.json`, verifies CPU ONNX Runtime execution, and uploads the bundle to **MinIO** (`onnx_bundle/<experiment_name>/`) so you can pull it directly to your local CPU machine for inference.
+
+## CPU-Only FastAPI Service & Cloudflare Tunnel
+
+Start the local CPU server (`vn_kids_hubert_gopt_v2` + Hybrid Silero VAD, `~192 ms` p50 on 4 CPU threads):
+```bash
+.venv/Scripts/python.exe scripts/run_api.py --host 0.0.0.0 --port 8000 --model vn_kids_hubert_gopt_v2 --threads 4
+```
+
+Expose as a public HTTPS endpoint via Cloudflare Quick Tunnel:
+```bash
+tools/cloudflared.exe tunnel --url http://127.0.0.1:8000
+```
+
+Send a pronunciation assessment request (`multipart/form-data`, matching `ispeak.edupia.vn/check`):
+```bash
+curl --location "https://<your-cloudflare-url>/check" \
+  --form 'file=@"path/to/student_audio.mp3"' \
+  --form 'transcript="I have a stomach ache"'
+```

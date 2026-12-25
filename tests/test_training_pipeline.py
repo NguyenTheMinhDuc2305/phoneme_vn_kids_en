@@ -86,7 +86,9 @@ def test_training_config_env_expansion_and_secret_redaction(monkeypatch):
     assert cfg.experiment_name == "exp_test_t4"
     assert cfg.minio.is_configured()
     assert cfg.huggingface.educa_dataset_repo == "NgTMDuc/phoneme-vn-kids-en-clean"
+    assert cfg.huggingface.base_backbone_repo == "Peacockery/hubert-base-phoneme-en"
     assert cfg.stage1_encoder.batch_size == 8
+    assert cfg.stage1_encoder.grad_accum_steps == 2
     assert cfg.stage1_encoder.use_fp16 is True
 
     safe = cfg.to_safe_dict()

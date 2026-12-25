@@ -57,6 +57,7 @@ def export_trained_bundle_to_onnx(
         freeze_transformer_layers=0,
         gradient_checkpointing=False,
         spec_augment=False,
+        load_pretrained_ctc_head=False,
     )
     encoder.load_state_dict(s1_state["model_state_dict"])
     encoder.eval()

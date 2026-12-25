@@ -39,7 +39,7 @@ class HuggingFaceConfig:
     educa_dataset_repo: str = "NgTMDuc/phoneme-vn-kids-en-clean"
     educa_dataset_revision: str = "v1-3000"
     speechocean_dataset_repo: str = "mispeech/speechocean762"
-    base_backbone_repo: str = "facebook/hubert-base-ls960"
+    base_backbone_repo: str = "Peacockery/hubert-base-phoneme-en"
 
 
 @dataclass
@@ -49,7 +49,7 @@ class MinioStorageConfig:
     access_key: str = "YOUR_MINIO_ACCESS_KEY"
     secret_key: str = "YOUR_MINIO_SECRET_KEY"
     bucket: str = "phoneme"
-    prefix: str = "phoneme-vn-kids-v1"
+    prefix: str = "phoneme-vn-kids-v1-warm"
     region: str = "us-east-1"
     verify_ssl: bool = True
 
@@ -94,16 +94,16 @@ class DataConfig:
 @dataclass
 class Stage1EncoderConfig:
     enabled: bool = True
-    epochs: int = 8
+    epochs: int = 6
     batch_size: int = 8
-    grad_accum_steps: int = 4
-    learning_rate: float = 1e-4
-    head_learning_rate: float = 5e-4
+    grad_accum_steps: int = 2
+    learning_rate: float = 3e-5
+    head_learning_rate: float = 1e-4
     weight_decay: float = 0.01
     warmup_ratio: float = 0.10
     max_grad_norm: float = 1.0
     freeze_feature_extractor: bool = True
-    freeze_transformer_layers: int = 4
+    freeze_transformer_layers: int = 2
     gradient_checkpointing: bool = True
     use_fp16: bool = True
     spec_augment: bool = True

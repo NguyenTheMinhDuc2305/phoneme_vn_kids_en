@@ -14,8 +14,8 @@ huggingface:
   educa_dataset_revision: "${HF_DATASET_REVISION:-v1-3000}"
   # Public CC-BY-4.0 phoneme-level dataset for multi-task Mini-GOPT supervision
   speechocean_dataset_repo: "mispeech/speechocean762"
-  # Base SSL backbone (Apache-2.0 / MIT)
-  base_backbone_repo: "${BASE_BACKBONE_REPO:-facebook/hubert-base-ls960}"
+  # Warm-start from Apache-2.0 HuBERT-Base already fine-tuned on 39-ARPAbet English CTC
+  base_backbone_repo: "${BASE_BACKBONE_REPO:-Peacockery/hubert-base-phoneme-en}"
 
 minio:
   enabled: "${MINIO_ENABLED:-true}"
@@ -23,7 +23,7 @@ minio:
   access_key: "${MINIO_ACCESS_KEY:-YOUR_MINIO_ACCESS_KEY}"
   secret_key: "${MINIO_SECRET_KEY:-YOUR_MINIO_SECRET_KEY}"
   bucket: "${MINIO_BUCKET:-phoneme}"
-  prefix: "${MINIO_PREFIX:-phoneme-vn-kids-v1}"
+  prefix: "${MINIO_PREFIX:-phoneme-vn-kids-v1-warm}"
   region: "${MINIO_REGION:-us-east-1}"
   verify_ssl: "${MINIO_VERIFY_SSL:-true}"
 
@@ -31,7 +31,7 @@ wandb:
   enabled: "${WANDB_ENABLED:-true}"
   project: "${WANDB_PROJECT:-phoneme-vn-kids}"
   entity: "${WANDB_ENTITY:-}"
-  run_name: "${WANDB_RUN_NAME:-hubert-base-minigopt-t4-v1}"
+  run_name: "${WANDB_RUN_NAME:-hubert-phoneme-warmstart-gopt-v1}"
   tags:
     - "hubert-base"
     - "mini-gopt"
@@ -56,16 +56,16 @@ data:
 
 stage1_encoder:
   enabled: true
-  epochs: 8
+  epochs: 6
   batch_size: 8                       # Fits comfortably in Colab T4 15GB VRAM with FP16 + grad_ckpt
-  grad_accum_steps: 4                 # Effective batch size = 32
-  learning_rate: 1.0e-4
-  head_learning_rate: 5.0e-4
+  grad_accum_steps: 2                 # Effective batch size = 16 (~265 optimizer updates/epoch)
+  learning_rate: 3.0e-5               # Gentle domain-adaptation LR for warm-started L2 phoneme encoder
+  head_learning_rate: 1.0e-4
   weight_decay: 0.01
   warmup_ratio: 0.10
   max_grad_norm: 1.0
   freeze_feature_extractor: true
-  freeze_transformer_layers: 4        # Freeze bottom 4 layers on 5-7h data; fine-tune top 8 layers
+  freeze_transformer_layers: 2        # Adapt top 10 layers to Vietnamese kids' acoustics
   gradient_checkpointing: true
   use_fp16: true
   spec_augment: true

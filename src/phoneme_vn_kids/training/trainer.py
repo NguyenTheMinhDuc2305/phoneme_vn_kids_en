@@ -175,21 +175,29 @@ def train_stage1_encoder(
                 ptr.checkpoint_key, local_stage_dir / ptr.checkpoint_filename
             )
             state = torch.load(resumed_file, map_location=device, weights_only=False)
-            model.load_state_dict(state["model_state_dict"])
-            optimizer.load_state_dict(state["optimizer_state_dict"])
-            scheduler.load_state_dict(state["scheduler_state_dict"])
-            if "scaler_state_dict" in state and use_amp:
-                scaler.load_state_dict(state["scaler_state_dict"])
-            start_epoch = int(state["epoch"])
-            global_step = int(state["global_step"])
-            best_val_loss = float(state.get("best_metric", float("inf")))
-            logger.info(
-                "RESUMED Stage 1 from %s (epoch=%d, step=%d, best_val_ctc=%.4f)",
-                ptr.checkpoint_filename,
-                start_epoch,
-                global_step,
-                best_val_loss,
-            )
+            ckpt_backbone = state.get("backbone_repo")
+            if ckpt_backbone and ckpt_backbone != cfg.huggingface.base_backbone_repo:
+                logger.warning(
+                    "Checkpoint backbone '%s' differs from configured '%s' -> skipping incompatible resume and starting fresh!",
+                    ckpt_backbone,
+                    cfg.huggingface.base_backbone_repo,
+                )
+            else:
+                model.load_state_dict(state["model_state_dict"])
+                optimizer.load_state_dict(state["optimizer_state_dict"])
+                scheduler.load_state_dict(state["scheduler_state_dict"])
+                if "scaler_state_dict" in state and use_amp:
+                    scaler.load_state_dict(state["scaler_state_dict"])
+                start_epoch = int(state["epoch"])
+                global_step = int(state["global_step"])
+                best_val_loss = float(state.get("best_metric", float("inf")))
+                logger.info(
+                    "RESUMED Stage 1 from %s (epoch=%d, step=%d, best_val_ctc=%.4f)",
+                    ptr.checkpoint_filename,
+                    start_epoch,
+                    global_step,
+                    best_val_loss,
+                )
 
     last_save_wall = time.monotonic()
     interrupted = {"flag": False}
@@ -234,6 +242,7 @@ def train_stage1_encoder(
             model.train()
             optimizer.zero_grad(set_to_none=True)
             running_loss = 0.0
+            ema_loss: Optional[float] = None
             n_batches = 0
 
             pbar = tqdm(train_loader, desc=f"Stage1 Epoch {epoch + 1}/{s1.epochs}", leave=True)
@@ -252,7 +261,9 @@ def train_stage1_encoder(
                     loss_scaled = loss / s1.grad_accum_steps
 
                 scaler.scale(loss_scaled).backward()
-                running_loss += float(loss.detach().item())
+                cur_loss = float(loss.detach().item())
+                running_loss += cur_loss
+                ema_loss = cur_loss if ema_loss is None else (0.9 * ema_loss + 0.1 * cur_loss)
                 n_batches += 1
 
                 if (b_idx + 1) % s1.grad_accum_steps == 0 or (b_idx + 1) == len(train_loader):
@@ -265,10 +276,15 @@ def train_stage1_encoder(
                     global_step += 1
 
                     avg_loss = running_loss / max(n_batches, 1)
-                    pbar.set_postfix(ctc_loss=f"{avg_loss:.4f}", lr=f"{scheduler.get_last_lr()[0]:.2e}")
+                    pbar.set_postfix(
+                        ema_ctc=f"{ema_loss:.4f}",
+                        ep_ctc=f"{avg_loss:.4f}",
+                        lr=f"{scheduler.get_last_lr()[0]:.2e}",
+                    )
                     if global_step % 10 == 0:
                         tracker.log(
                             {
+                                "stage1/train_ctc_ema": ema_loss,
                                 "stage1/train_ctc_loss": avg_loss,
                                 "stage1/lr": scheduler.get_last_lr()[0],
                                 "stage1/epoch": epoch + (b_idx + 1) / len(train_loader),
@@ -367,6 +383,7 @@ def extract_or_load_gopt_feature_cache(
         freeze_transformer_layers=0,
         gradient_checkpointing=False,
         spec_augment=False,
+        load_pretrained_ctc_head=False,
     ).to(device)
     state = torch.load(encoder_ckpt_path, map_location=device, weights_only=False)
     encoder.load_state_dict(state["model_state_dict"])

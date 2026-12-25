@@ -8,39 +8,134 @@
 
 from __future__ import annotations
 
+import json
+import logging
 from typing import Dict, List, Optional, Tuple
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from phoneme_vn_kids.opengop_engine import VOCAB_SIZE
+from phoneme_vn_kids.opengop_engine import (
+    BLANK_ID,
+    PHONE_TO_ID,
+    SIL_ID,
+    UNK_ID,
+    VOCAB_SIZE,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _warm_start_ctc_head_from_hf(
+    ctc_head: nn.Linear,
+    src_lm_head: nn.Linear,
+    backbone_repo: str,
+) -> int:
+    """Map pretrained ARPAbet CTC rows (e.g. Peacockery/hubert-base-phoneme-en) into OpenGOP 42-id order."""
+    from huggingface_hub import hf_hub_download
+
+    try:
+        vocab_path = hf_hub_download(repo_id=backbone_repo, filename="vocab.json")
+        src_vocab: Dict[str, int] = json.loads(open(vocab_path, encoding="utf-8").read())
+    except Exception as exc:
+        logger.warning("Could not load vocab.json from %s for CTC warm-start (%s); keeping random head.", backbone_repo, exc)
+        return 0
+
+    src_w = src_lm_head.weight.detach()
+    src_b = src_lm_head.bias.detach() if src_lm_head.bias is not None else None
+    if src_w.shape[1] != ctc_head.weight.shape[1]:
+        logger.warning("CTC hidden dim mismatch (%s vs %s); skipping head warm-start.", src_w.shape, ctc_head.weight.shape)
+        return 0
+
+    mapped_phones = 0
+    with torch.no_grad():
+        # Map blank ([PAD] / <pad> / <blank>) -> BLANK_ID (0) and SIL_ID (1)
+        pad_id = None
+        for k in ("[PAD]", "<pad>", "<blank>", "<blk>"):
+            if k in src_vocab:
+                pad_id = int(src_vocab[k])
+                break
+        if pad_id is not None and 0 <= pad_id < src_w.shape[0]:
+            ctc_head.weight[BLANK_ID].copy_(src_w[pad_id])
+            ctc_head.weight[SIL_ID].copy_(src_w[pad_id])
+            if src_b is not None and ctc_head.bias is not None:
+                ctc_head.bias[BLANK_ID].copy_(src_b[pad_id])
+                ctc_head.bias[SIL_ID].copy_(src_b[pad_id] - 2.0)  # Prefer blank over sil initially
+
+        # Map [UNK] -> UNK_ID (2)
+        unk_id = None
+        for k in ("[UNK]", "<unk>"):
+            if k in src_vocab:
+                unk_id = int(src_vocab[k])
+                break
+        if unk_id is not None and 0 <= unk_id < src_w.shape[0]:
+            ctc_head.weight[UNK_ID].copy_(src_w[unk_id])
+            if src_b is not None and ctc_head.bias is not None:
+                ctc_head.bias[UNK_ID].copy_(src_b[unk_id])
+
+        # Map all 39 ARPAbet phones (AA..ZH -> indices 3..41)
+        src_upper = {k.strip().upper(): int(v) for k, v in src_vocab.items()}
+        for phone, dst_idx in PHONE_TO_ID.items():
+            if phone in src_upper:
+                src_idx = src_upper[phone]
+                if 0 <= src_idx < src_w.shape[0]:
+                    ctc_head.weight[dst_idx].copy_(src_w[src_idx])
+                    if src_b is not None and ctc_head.bias is not None:
+                        ctc_head.bias[dst_idx].copy_(src_b[src_idx])
+                    mapped_phones += 1
+
+    logger.info(
+        "Warm-started CTC head from %s: mapped %d/39 ARPAbet phones + blank/unk cleanly!",
+        backbone_repo,
+        mapped_phones,
+    )
+    return mapped_phones
 
 
 class HubertCtcSuperbEncoder(nn.Module):
-    """Unified HuBERT-Base encoder outputting CTC logits (42) + SUPERB weighted frame embeddings (768)."""
+    """Unified HuBERT-Base encoder outputting CTC logits (42) + SUPERB weighted frame embeddings (768).
+
+    Supports warm-starting both the HuBERT encoder AND the 42-class CTC head from any
+    pretrained English ARPAbet `HubertForCTC` repo (default: `Peacockery/hubert-base-phoneme-en`,
+    Apache-2.0) as well as plain SSL `HubertModel` repos (e.g. `facebook/hubert-base-ls960`).
+    """
 
     def __init__(
         self,
-        backbone_repo: str = "facebook/hubert-base-ls960",
+        backbone_repo: str = "Peacockery/hubert-base-phoneme-en",
         vocab_size: int = VOCAB_SIZE,
         freeze_feature_extractor: bool = True,
-        freeze_transformer_layers: int = 4,
+        freeze_transformer_layers: int = 2,
         gradient_checkpointing: bool = True,
         spec_augment: bool = True,
+        load_pretrained_ctc_head: bool = True,
     ) -> None:
         super().__init__()
-        from transformers import HubertModel
+        from transformers import AutoConfig, HubertForCTC, HubertModel
 
         self.backbone_repo = backbone_repo
         self.vocab_size = vocab_size
-        self.hubert = HubertModel.from_pretrained(backbone_repo)
+
+        hf_cfg = AutoConfig.from_pretrained(backbone_repo)
+        archs = getattr(hf_cfg, "architectures", None) or []
+        src_lm_head: Optional[nn.Linear] = None
+
+        if load_pretrained_ctc_head and "HubertForCTC" in archs:
+            logger.info("Loading pretrained HubertForCTC backbone for warm-start: %s", backbone_repo)
+            full_ctc = HubertForCTC.from_pretrained(backbone_repo)
+            self.hubert = full_ctc.hubert
+            src_lm_head = full_ctc.lm_head
+        else:
+            logger.info("Loading SSL HubertModel backbone: %s", backbone_repo)
+            self.hubert = HubertModel.from_pretrained(backbone_repo)
+
         self.hidden_size = int(self.hubert.config.hidden_size)
         self.num_layers_plus_emb = int(self.hubert.config.num_hidden_layers) + 1
 
         if spec_augment:
             self.hubert.config.apply_spec_augment = True
-            self.hubert.config.mask_time_prob = 0.05
+            self.hubert.config.mask_time_prob = 0.04
             self.hubert.config.mask_feature_prob = 0.02
         else:
             self.hubert.config.apply_spec_augment = False
@@ -59,6 +154,8 @@ class HubertCtcSuperbEncoder(nn.Module):
 
         self.dropout = nn.Dropout(0.1)
         self.ctc_head = nn.Linear(self.hidden_size, vocab_size)
+        if src_lm_head is not None:
+            _warm_start_ctc_head_from_hf(self.ctc_head, src_lm_head, backbone_repo)
         self.layer_weights = nn.Parameter(torch.zeros(self.num_layers_plus_emb))
 
     def forward(

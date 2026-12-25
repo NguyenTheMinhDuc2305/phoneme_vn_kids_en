@@ -160,7 +160,7 @@ def train_stage1_encoder(
         optimizer, lr_lambda=lambda st: _cosine_lr_lambda(st, warmup_steps, total_steps)
     )
     use_amp = s1.use_fp16 and torch.cuda.is_available()
-    scaler = torch.cuda.amp.GradScaler(enabled=use_amp)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     ctc_loss_fn = nn.CTCLoss(blank=BLANK_ID, zero_infinity=True)
 
     start_epoch = 0
@@ -253,7 +253,7 @@ def train_stage1_encoder(
                 targets = batch["targets"].to(device, non_blocking=True)
                 tgt_lens = batch["target_lengths"].to(device, non_blocking=True)
 
-                with torch.cuda.amp.autocast(enabled=use_amp):
+                with torch.amp.autocast("cuda", enabled=use_amp):
                     logits, _ = model(inp, attention_mask=mask)
                     log_probs = torch.log_softmax(logits.float(), dim=-1).transpose(0, 1)  # [T, B, V]
                     out_lens = model.get_output_lengths(in_lens)
@@ -316,7 +316,7 @@ def train_stage1_encoder(
                     in_lens = batch["input_lengths"].to(device, non_blocking=True)
                     targets = batch["targets"].to(device, non_blocking=True)
                     tgt_lens = batch["target_lengths"].to(device, non_blocking=True)
-                    with torch.cuda.amp.autocast(enabled=use_amp):
+                    with torch.amp.autocast("cuda", enabled=use_amp):
                         logits, _ = model(inp, attention_mask=mask)
                         log_probs = torch.log_softmax(logits.float(), dim=-1).transpose(0, 1)
                         out_lens = model.get_output_lengths(in_lens)
@@ -396,7 +396,7 @@ def extract_or_load_gopt_feature_cache(
             if len(z_wav) < 1600 or not s.canonical_phones:
                 continue
             inp = torch.from_numpy(z_wav).unsqueeze(0).to(device)
-            with torch.cuda.amp.autocast(enabled=torch.cuda.is_available()):
+            with torch.amp.autocast("cuda", enabled=torch.cuda.is_available()):
                 logits, superb = encoder(inp)
             ctc_np = logits[0].float().cpu().numpy()
             sup_np = superb[0].float().cpu().numpy()

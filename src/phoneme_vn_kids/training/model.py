@@ -137,6 +137,10 @@ class HubertCtcSuperbEncoder(nn.Module):
             self.hubert.config.apply_spec_augment = True
             self.hubert.config.mask_time_prob = 0.04
             self.hubert.config.mask_feature_prob = 0.02
+            if not hasattr(self.hubert, "masked_spec_embed"):
+                self.hubert.masked_spec_embed = nn.Parameter(
+                    torch.empty(self.hidden_size).uniform_(-0.02, 0.02)
+                )
         else:
             self.hubert.config.apply_spec_augment = False
 
@@ -150,7 +154,11 @@ class HubertCtcSuperbEncoder(nn.Module):
                         p.requires_grad = False
 
         if gradient_checkpointing:
-            self.hubert.gradient_checkpointing_enable()
+            # use_reentrant=False is essential when bottom layers / feature_extractor are frozen,
+            # otherwise reentrant checkpointing drops gradients when layer inputs have requires_grad=False.
+            self.hubert.gradient_checkpointing_enable(
+                gradient_checkpointing_kwargs={"use_reentrant": False}
+            )
 
         self.dropout = nn.Dropout(0.1)
         self.ctc_head = nn.Linear(self.hidden_size, vocab_size)

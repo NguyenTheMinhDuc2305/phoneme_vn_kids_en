@@ -21,7 +21,7 @@ phoneme_vn_kids/
 │   ├── data_cleaning_and_prep_spec.md # 5-layer cleaning & data preparation spec
 │   └── pilot_audit_report.md          # Pilot cleaning audit & deduplication report
 ├── notebooks/
-│   └── colab_train_t4.ipynb           # Colab T4 launcher with placeholders (HF, MinIO, W&B, Drive fallback)
+│   └── colab_train_t4.ipynb           # Colab T4 launcher with placeholders (HF, MinIO, W&B)
 ├── scripts/
 │   ├── export_models.py               # Parallel download & CPU ONNX conversion (FP32 -> Selective INT8)
 │   ├── run_benchmark.py               # Multi-model CPU benchmark (1/2/4 threads) -> JSON & Markdown
@@ -128,7 +128,7 @@ Scale incrementally to a new batch (automatically resumes via `registry.sqlite`,
 1. Open [notebooks/colab_train_t4.ipynb](notebooks/colab_train_t4.ipynb) in Google Colab and select **Runtime → Change runtime type → T4 GPU**.
 2. Fill in the placeholders in **Cell 1** (never commit real secrets to Git):
    - **Hugging Face:** `HF_TOKEN` (token with read access to your private dataset), `HF_DATASET_REPO`, `HF_DATASET_REVISION` (`v1-3000`).
-   - **MinIO (S3-compatible):** `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET`, `MINIO_PREFIX` *(if MinIO is not reachable from Colab, `CheckpointManager` automatically falls back to Google Drive using the same atomic `latest_<stage>.json` resume protocol)*.
+   - **MinIO (S3-compatible):** `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET` (`phoneme`), `MINIO_PREFIX` *(stores periodic checkpoints, atomic `latest_<stage>.json` pointers, and the final ONNX bundle)*.
    - **Weights & Biases:** `WANDB_API_KEY`, `WANDB_PROJECT`, `WANDB_RUN_NAME` *(automatically resumes the same `wandb_run_id` after Colab disconnects)*.
 3. Run the cells sequentially:
    - **Stage 1 (`HuBERT-Base` CTC + SUPERB):** FP16 AMP + gradient checkpointing on mixed Speechocean762 + Educa VN-Kids audio, saving periodic checkpoints every `100` steps / `15` minutes / epoch end.

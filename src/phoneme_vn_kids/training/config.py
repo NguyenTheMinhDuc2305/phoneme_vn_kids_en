@@ -79,7 +79,7 @@ class CheckpointConfig:
     fallback_local_dir: str = "/content/work/checkpoints"
     save_every_n_steps: int = 100
     save_every_n_minutes: float = 15.0
-    keep_last_k: int = 4
+    keep_last_k: int = 0
 
 
 @dataclass

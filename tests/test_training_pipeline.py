@@ -109,7 +109,7 @@ def test_minio_checkpoint_manager_atomic_resume_and_pruning(tmp_path: Path):
     c_cfg = CheckpointConfig(
         auto_resume=True,
         fallback_local_dir=str(tmp_path / "fallback"),
-        keep_last_k=2,
+        keep_last_k=0,
     )
     mgr = CheckpointManager(m_cfg, c_cfg, s3_client=fake_s3)
     assert mgr.use_minio
@@ -142,14 +142,15 @@ def test_minio_checkpoint_manager_atomic_resume_and_pruning(tmp_path: Path):
     dl_best = mgr.download_checkpoint(ptr.best_checkpoint_key, tmp_path / "dl" / "best.pt")
     assert dl_best.read_bytes() == b"weights_step_200"
 
-    # Verify old checkpoints were pruned (keep_last_k=2 + protected latest & best)
-    remaining = [
+    # Verify strictly at most 2 checkpoints remain: 1 latest (ckpt_400.pt) + 1 best (best.pt)
+    remaining = sorted(
         k for (_, k) in fake_s3.objects
         if k.startswith("exp1/checkpoints/stage1_encoder/") and k.endswith(".pt")
+    )
+    assert remaining == [
+        "exp1/checkpoints/stage1_encoder/best.pt",
+        "exp1/checkpoints/stage1_encoder/ckpt_400.pt",
     ]
-    assert "exp1/checkpoints/stage1_encoder/best.pt" in remaining
-    assert "exp1/checkpoints/stage1_encoder/ckpt_400.pt" in remaining
-    assert "exp1/checkpoints/stage1_encoder/ckpt_100.pt" not in remaining
 
 
 def test_local_fallback_checkpoint_manager_and_wandb_placeholder(tmp_path: Path, monkeypatch):

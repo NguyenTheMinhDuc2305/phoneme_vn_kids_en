@@ -208,6 +208,8 @@ class CheckpointManager:
                 ContentType="application/json",
             )
             self._prune_minio(stage, protected={k for k in (ckpt_key, best_key) if k})
+            # Clean up local temp checkpoint after safe remote sync so Colab disk stays lean
+            local_ckpt_path.unlink(missing_ok=True)
             return ptr
 
         # Local / Google Drive fallback with atomic write
@@ -247,7 +249,7 @@ class CheckpointManager:
 
     def _prune_minio(self, stage: str, protected: set[str]) -> List[str]:
         keep = self.ckpt_cfg.keep_last_k
-        if keep <= 0 or not self.use_minio or self.client is None:
+        if keep < 0 or not self.use_minio or self.client is None:
             return []
         prefix = self._s3_key("checkpoints", stage) + "/"
         resp = self.client.list_objects_v2(Bucket=self.minio_cfg.bucket, Prefix=prefix)
@@ -264,7 +266,7 @@ class CheckpointManager:
 
     def _prune_local(self, stage_dir: Path, protected: set[str]) -> List[str]:
         keep = self.ckpt_cfg.keep_last_k
-        if keep <= 0:
+        if keep < 0:
             return []
         files = [
             p for p in stage_dir.glob("*.pt")

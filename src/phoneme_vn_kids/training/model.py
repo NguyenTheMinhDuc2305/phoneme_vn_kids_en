@@ -296,7 +296,12 @@ class MiniGoptScorer(nn.Module):
 
 
 class MiniGoptOnnxWrapper(nn.Module):
-    """Export-clean wrapper matching exact ONNX signature (phone_features, phone_embeddings, phone_ids)."""
+    """Export-clean wrapper matching exact ONNX signature (phone_features, phone_embeddings, phone_ids).
+
+    Executes Pre-LN MultiheadAttention with explicit dynamic `-1` sequence reshapes instead of
+    `nn.MultiheadAttention.forward`, preventing TorchScript ONNX export from freezing `tgt_len`
+    to the dummy trace length. Uses the exact trained weights of `MiniGoptScorer` (zero retraining).
+    """
 
     def __init__(self, scorer: MiniGoptScorer) -> None:
         super().__init__()
@@ -308,7 +313,46 @@ class MiniGoptOnnxWrapper(nn.Module):
         phone_embeddings: torch.Tensor,
         phone_ids: torch.Tensor,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
-        return self.scorer(phone_features, phone_embeddings, phone_ids, src_key_padding_mask=None)
+        s = self.scorer
+        B = phone_features.shape[0]
+        f_h = s.feat_proj(phone_features)
+        e_h = s.emb_proj(phone_embeddings)
+        p_h = s.phone_emb(phone_ids.clamp(0, VOCAB_SIZE - 1))
+        x = s.in_proj(torch.cat([f_h, e_h, p_h], dim=-1))
+
+        cls = s.cls_token.expand(B, 1, -1)
+        h = torch.cat([cls, x], dim=1)  # [B, 1+N, d_model]
+
+        for layer in s.transformer.layers:
+            nhead = layer.self_attn.num_heads
+            d_model = layer.self_attn.embed_dim
+            head_dim = d_model // nhead
+
+            h_norm = layer.norm1(h)
+            qkv = F.linear(h_norm, layer.self_attn.in_proj_weight, layer.self_attn.in_proj_bias)
+            q, k, v = qkv.chunk(3, dim=-1)
+            q = q.reshape(B, -1, nhead, head_dim).transpose(1, 2)
+            k = k.reshape(B, -1, nhead, head_dim).transpose(1, 2)
+            v = v.reshape(B, -1, nhead, head_dim).transpose(1, 2)
+
+            attn_w = torch.softmax(
+                torch.matmul(q, k.transpose(-2, -1)) * (head_dim ** -0.5),
+                dim=-1,
+            )
+            attn_out = torch.matmul(attn_w, v).transpose(1, 2).reshape(B, -1, d_model)
+            attn_out = F.linear(attn_out, layer.self_attn.out_proj.weight, layer.self_attn.out_proj.bias)
+            h = h + attn_out
+
+            ff_in = layer.norm2(h)
+            ff_out = layer.linear2(F.gelu(layer.linear1(ff_in)))
+            h = h + ff_out
+
+        h = s.final_norm(h)
+        utt_h = h[:, 0, :]
+        phone_h = h[:, 1:, :]
+        phone_scores = 2.0 * torch.sigmoid(s.phone_head(phone_h).squeeze(-1))
+        utt_scores = 10.0 * torch.sigmoid(s.utt_head(utt_h))
+        return phone_scores, utt_scores
 
 
 def compute_multitask_gopt_loss(

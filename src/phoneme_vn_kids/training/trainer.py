@@ -386,7 +386,10 @@ def extract_or_load_gopt_feature_cache(
         load_pretrained_ctc_head=False,
     ).to(device)
     state = torch.load(encoder_ckpt_path, map_location=device, weights_only=False)
-    encoder.load_state_dict(state["model_state_dict"])
+    sd = dict(state["model_state_dict"])
+    if not hasattr(encoder.hubert, "masked_spec_embed"):
+        sd.pop("hubert.masked_spec_embed", None)
+    encoder.load_state_dict(sd, strict=True)
     encoder.eval()
 
     items: List[Dict[str, Any]] = []

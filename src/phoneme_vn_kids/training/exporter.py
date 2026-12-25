@@ -59,7 +59,10 @@ def export_trained_bundle_to_onnx(
         spec_augment=False,
         load_pretrained_ctc_head=False,
     )
-    encoder.load_state_dict(s1_state["model_state_dict"])
+    sd = dict(s1_state["model_state_dict"])
+    if not hasattr(encoder.hubert, "masked_spec_embed"):
+        sd.pop("hubert.masked_spec_embed", None)
+    encoder.load_state_dict(sd, strict=True)
     encoder.eval()
 
     enc_wrapper = HubertCtcSuperbOnnxWrapper(encoder).eval()
@@ -157,13 +160,14 @@ def export_trained_bundle_to_onnx(
     spec = ModelSpec(
         key=cfg.experiment_name,
         display_name=cfg.experiment_name,
-        engine_type="opengop",
-        hf_repo="local",
-        onnx_filename=final_enc_name,
-        vocab_filename="model_config.json",
-        phone_format="arpabet",
-        quantization="selective_int8" if cfg.export_onnx.quantize_selective_int8 else "fp32",
+        family="HuBERT-Base (12-layer SSL + Mini-GOPT)",
+        params_m=95.0,
+        hf_repo_id="local",
+        engine_type="opengop_onnx",
+        precision="selective_int8" if cfg.export_onnx.quantize_selective_int8 else "fp32",
+        vocab_type="arpabet",
         license="Apache-2.0",
+        onnx_filename=final_enc_name,
     )
     engine = OpenGopOnnxEngine(spec, out_dir, num_threads=cfg.export_onnx.cpu_eval_threads)
     if sample_for_cpu_check is not None:

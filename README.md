@@ -133,4 +133,4 @@ Scale incrementally to a new batch (automatically resumes via `registry.sqlite`,
 3. Run the cells sequentially:
    - **Stage 1 (`HuBERT-Base` CTC + SUPERB):** FP16 AMP + gradient checkpointing on mixed Speechocean762 + Educa VN-Kids audio, saving periodic checkpoints every `100` steps / `15` minutes / epoch end.
    - **Stage 2 (`Mini-GOPT` Multi-Task Scorer):** Trained jointly on Speechocean762 gold phoneme/utterance labels + Educa utterance Huber loss + pairwise weak-vs-good margin loss mined from teacher feedback.
-   - **Export Selective INT8 ONNX:** Produces `encoder_ctc_superb_int8.onnx` (~120 MB) + `mini_gopt_scorer.onnx` (~1.2 MB) + `model_config.json`, verifies CPU ONNX Runtime execution, and uploads the bundle to MinIO (and optionally a private Hugging Face model repo).
+   - **Export Selective INT8 ONNX:** Produces `encoder_ctc_superb_int8.onnx` (~120 MB) + `mini_gopt_scorer.onnx` (~1.2 MB) + `model_config.json`, verifies CPU ONNX Runtime execution, and uploads the bundle to **MinIO** (`onnx_bundle/<experiment_name>/`) so you can pull it directly to your local CPU machine for inference.

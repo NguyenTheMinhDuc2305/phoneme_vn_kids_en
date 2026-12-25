@@ -16,9 +16,6 @@ huggingface:
   speechocean_dataset_repo: "mispeech/speechocean762"
   # Base SSL backbone (Apache-2.0 / MIT)
   base_backbone_repo: "${BASE_BACKBONE_REPO:-facebook/hubert-base-ls960}"
-  # Optional: push exported Selective INT8 ONNX bundle to a PRIVATE HF model repo
-  output_model_repo: "${HF_OUTPUT_MODEL_REPO:-}"
-  push_onnx_to_hf: false
 
 minio:
   enabled: "${MINIO_ENABLED:-true}"

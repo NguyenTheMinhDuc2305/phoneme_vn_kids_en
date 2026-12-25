@@ -185,39 +185,17 @@ def export_trained_bundle_to_onnx(
         }
         logger.info("CPU ONNX Runtime verification PASSED: %s", cpu_check)
 
-    # 5. Upload ONNX bundle to MinIO (if enabled) and/or Private HF Model repo (if configured)
+    # 5. Upload ONNX bundle to MinIO (for pulling down to local CPU inference)
     minio_keys: List[str] = []
     if ckpt_mgr is not None and cfg.export_onnx.upload_to_minio:
         minio_keys = ckpt_mgr.upload_directory(out_dir, remote_subdir=f"onnx_bundle/{cfg.experiment_name}")
-
-    hf_model_url = ""
-    if cfg.huggingface.push_onnx_to_hf and cfg.huggingface.output_model_repo:
-        from huggingface_hub import HfApi
-
-        token = os.getenv("HF_TOKEN") or os.getenv("HF_TOKEN2")
-        if token and not token.startswith("YOUR_"):
-            api = HfApi(token=token)
-            repo_id = cfg.huggingface.output_model_repo
-            api.create_repo(repo_id=repo_id, repo_type="model", private=True, exist_ok=True)
-            info = api.repo_info(repo_id=repo_id, repo_type="model")
-            if not getattr(info, "private", False):
-                raise RuntimeError(f"SAFETY ABORT: Output HF model repo '{repo_id}' is not private!")
-            api.upload_folder(
-                folder_path=str(out_dir),
-                repo_id=repo_id,
-                repo_type="model",
-                commit_message=f"Upload Selective INT8 ONNX bundle ({cfg.experiment_name})",
-            )
-            hf_model_url = f"https://huggingface.co/{repo_id}"
-            logger.info("Uploaded PRIVATE ONNX bundle -> %s", hf_model_url)
 
     summary = {
         "bundle_dir": str(out_dir),
         "encoder_onnx": final_enc_name,
         "mini_gopt_onnx": gopt_onnx_path.name,
         "cpu_check": cpu_check,
-        "minio_uploaded_files": len(minio_keys),
-        "hf_model_url": hf_model_url,
+        "minio_uploaded_files": minio_keys,
     }
     (out_dir / "export_summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"

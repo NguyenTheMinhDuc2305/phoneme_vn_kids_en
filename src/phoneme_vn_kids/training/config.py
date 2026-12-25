@@ -40,8 +40,6 @@ class HuggingFaceConfig:
     educa_dataset_revision: str = "v1-3000"
     speechocean_dataset_repo: str = "mispeech/speechocean762"
     base_backbone_repo: str = "facebook/hubert-base-ls960"
-    output_model_repo: str = ""
-    push_onnx_to_hf: bool = False
 
 
 @dataclass

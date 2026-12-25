@@ -246,7 +246,11 @@ class MiniGoptScorer(nn.Module):
             batch_first=True,
             norm_first=True,
         )
-        self.transformer = nn.TransformerEncoder(enc_layer, num_layers=num_layers)
+        self.transformer = nn.TransformerEncoder(
+            enc_layer,
+            num_layers=num_layers,
+            enable_nested_tensor=False,
+        )
         self.final_norm = nn.LayerNorm(d_model)
 
         self.phone_head = nn.Sequential(

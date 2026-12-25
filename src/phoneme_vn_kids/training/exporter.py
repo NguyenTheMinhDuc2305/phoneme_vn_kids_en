@@ -114,24 +114,31 @@ def export_trained_bundle_to_onnx(
     dummy_pids = torch.randint(3, VOCAB_SIZE, (1, 16), dtype=torch.int64)
 
     logger.info("Exporting Stage-2 Mini-GOPT scorer -> %s", gopt_onnx_path)
-    with torch.no_grad():
-        torch.onnx.export(
-            gopt_wrapper,
-            (dummy_pf, dummy_pe, dummy_pids),
-            str(gopt_onnx_path),
-            input_names=["phone_features", "phone_embeddings", "phone_ids"],
-            output_names=["phone_scores", "utt_scores"],
-            dynamic_axes={
-                "phone_features": {0: "batch", 1: "num_phones"},
-                "phone_embeddings": {0: "batch", 1: "num_phones"},
-                "phone_ids": {0: "batch", 1: "num_phones"},
-                "phone_scores": {0: "batch", 1: "num_phones"},
-                "utt_scores": {0: "batch"},
-            },
-            opset_version=opset,
-            do_constant_folding=True,
-            dynamo=False,
-        )
+    # Disable PyTorch 2.x MHA C++ fastpath (`aten::_transformer_encoder_layer_fwd`)
+    # so standard MultiheadAttention/LayerNorm/GELU ops export cleanly to ONNX opset 17.
+    prev_fastpath = torch.backends.mha.get_fastpath_enabled()
+    torch.backends.mha.set_fastpath_enabled(False)
+    try:
+        with torch.no_grad():
+            torch.onnx.export(
+                gopt_wrapper,
+                (dummy_pf, dummy_pe, dummy_pids),
+                str(gopt_onnx_path),
+                input_names=["phone_features", "phone_embeddings", "phone_ids"],
+                output_names=["phone_scores", "utt_scores"],
+                dynamic_axes={
+                    "phone_features": {0: "batch", 1: "num_phones"},
+                    "phone_embeddings": {0: "batch", 1: "num_phones"},
+                    "phone_ids": {0: "batch", 1: "num_phones"},
+                    "phone_scores": {0: "batch", 1: "num_phones"},
+                    "utt_scores": {0: "batch"},
+                },
+                opset_version=opset,
+                do_constant_folding=True,
+                dynamo=False,
+            )
+    finally:
+        torch.backends.mha.set_fastpath_enabled(prev_fastpath)
 
     # 3. Write model_config.json matching OpenGopOnnxEngine + IPA-41 inventory
     model_cfg = {

@@ -369,16 +369,21 @@ def compute_multitask_gopt_loss(
     w_so762_phone: float = 1.0,
     w_so762_utt: float = 0.35,
     w_educa_utt: float = 0.25,
-    w_educa_weak_margin: float = 0.45,
-    margin_delta: float = 0.55,
+    w_educa_weak_margin: float = 0.35,
+    w_educa_good_floor: float = 0.45,
+    margin_delta: float = 0.50,
     weak_ceiling: float = 1.25,
+    good_floor: float = 1.75,
+    high_score_utt_threshold: float = 8.5,
+    high_score_phone_floor: float = 1.70,
 ) -> Tuple[torch.Tensor, Dict[str, float]]:
-    """Multi-task loss combining Speechocean762 gold labels + Educa utterance & feedback hints."""
+    """Multi-task loss combining Speechocean762 gold labels + Educa utterance, weak margin & good floor."""
     device = pred_phone.device
     loss_so_phone = torch.tensor(0.0, device=device)
     loss_so_utt = torch.tensor(0.0, device=device)
     loss_ed_utt = torch.tensor(0.0, device=device)
     loss_ed_margin = torch.tensor(0.0, device=device)
+    loss_ed_good_floor = torch.tensor(0.0, device=device)
 
     if is_so762.any():
         so_pmask = phone_mask & is_so762.unsqueeze(1)
@@ -388,39 +393,55 @@ def compute_multitask_gopt_loss(
 
     is_educa = ~is_so762
     if is_educa.any():
-        # Educa overall score supervises accuracy (index 0) & total (index 3) via robust Huber loss
         ed_acc_loss = F.smooth_l1_loss(pred_utt[is_educa, 0], educa_score_10[is_educa], beta=1.0)
         ed_tot_loss = F.smooth_l1_loss(pred_utt[is_educa, 3], educa_score_10[is_educa], beta=1.0)
         loss_ed_utt = 0.5 * (ed_acc_loss + ed_tot_loss)
 
         margin_terms: List[torch.Tensor] = []
+        good_floor_terms: List[torch.Tensor] = []
         N_max = pred_phone.shape[1]
         for b in range(pred_phone.shape[0]):
             if not bool(is_educa[b]):
                 continue
             valid_len = int(phone_mask[b].sum().item())
-            w_idx = [i for i in weak_indices_list[b] if 0 <= i < min(valid_len, N_max)]
-            g_idx = [i for i in good_indices_list[b] if 0 <= i < min(valid_len, N_max)]
-            if not w_idx:
-                continue
-            w_scores = pred_phone[b, w_idx]
-            # Push feedback-flagged weak phonemes below ceiling
-            ceil_pen = F.relu(w_scores - weak_ceiling).mean()
+            lim = min(valid_len, N_max)
+            w_idx = [i for i in weak_indices_list[b] if 0 <= i < lim]
+            g_idx = [i for i in good_indices_list[b] if 0 <= i < lim]
+
+            # 1) Push feedback-praised good phones UP toward [good_floor .. 2.0]
             if g_idx:
                 g_scores = pred_phone[b, g_idx]
-                # Pairwise ranking margin: mean(good) - mean(weak) >= margin_delta
-                rank_pen = F.relu(margin_delta - (g_scores.mean() - w_scores.mean()))
-                margin_terms.append(rank_pen + 0.5 * ceil_pen)
-            else:
-                margin_terms.append(ceil_pen)
+                good_floor_terms.append(F.relu(good_floor - g_scores).mean())
+
+            # 2) For high-scoring Educa clips (>= 85/100), pull non-weak phones UP toward high_score_phone_floor
+            if float(educa_score_10[b].item()) >= high_score_utt_threshold and lim > 0:
+                w_set = set(w_idx)
+                clean_idx = [i for i in range(lim) if i not in w_set]
+                if clean_idx:
+                    good_floor_terms.append(0.6 * F.relu(high_score_phone_floor - pred_phone[b, clean_idx]).mean())
+
+            # 3) Pairwise margin & ceiling on feedback-flagged weak phones
+            if w_idx:
+                w_scores = pred_phone[b, w_idx]
+                ceil_pen = F.relu(w_scores - weak_ceiling).mean()
+                if g_idx:
+                    g_scores = pred_phone[b, g_idx]
+                    rank_pen = F.relu(margin_delta - (g_scores.mean() - w_scores.mean()))
+                    margin_terms.append(rank_pen + 0.5 * ceil_pen)
+                else:
+                    margin_terms.append(ceil_pen)
+
         if margin_terms:
             loss_ed_margin = torch.stack(margin_terms).mean()
+        if good_floor_terms:
+            loss_ed_good_floor = torch.stack(good_floor_terms).mean()
 
     total = (
         w_so762_phone * loss_so_phone
         + w_so762_utt * loss_so_utt
         + w_educa_utt * loss_ed_utt
         + w_educa_weak_margin * loss_ed_margin
+        + w_educa_good_floor * loss_ed_good_floor
     )
     metrics = {
         "loss_total": float(total.detach().item()),
@@ -428,5 +449,6 @@ def compute_multitask_gopt_loss(
         "loss_so762_utt": float(loss_so_utt.detach().item()),
         "loss_educa_utt": float(loss_ed_utt.detach().item()),
         "loss_educa_margin": float(loss_ed_margin.detach().item()),
+        "loss_educa_good_floor": float(loss_ed_good_floor.detach().item()),
     }
     return total, metrics

@@ -49,6 +49,11 @@ def main() -> None:
         default="all",
         help="Which pipeline stage(s) to run",
     )
+    parser.add_argument(
+        "--reset-stage2",
+        action="store_true",
+        help="Start Stage 2 fresh from epoch 0 (reusing Stage 1 best checkpoint & feature cache)",
+    )
     args = parser.parse_args()
 
     cfg = load_training_config(args.config)
@@ -114,6 +119,7 @@ def main() -> None:
                 valid_samples=s1_valid,
                 ckpt_mgr=ckpt_mgr,
                 tracker=tracker,
+                reset_stage2=args.reset_stage2,
             )
         elif not stage1_best_ckpt.exists():
             ptr1 = ckpt_mgr.get_latest_pointer("stage1_encoder")
@@ -133,6 +139,7 @@ def main() -> None:
                 educa_valid=educa_valid,
                 ckpt_mgr=ckpt_mgr,
                 tracker=tracker,
+                reset_stage2=args.reset_stage2,
             )
             tracker.log_summary(best_metrics)
             print("\n=== STAGE 2 BEST METRICS ===")

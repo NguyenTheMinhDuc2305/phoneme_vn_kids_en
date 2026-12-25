@@ -25,6 +25,18 @@ class ModelSpec:
 
 CANDIDATE_MODELS: List[ModelSpec] = [
     ModelSpec(
+        key="vn_kids_hubert_gopt_v1",
+        display_name="VN-Kids HuBERT-Base + Mini-GOPT v1 (Ours, Selective INT8)",
+        family="HuBERT-Base (12-layer VN-Kids Tuned + GOPT)",
+        params_m=95.0,
+        hf_repo_id="local/minio:phoneme",
+        engine_type="opengop_onnx",
+        precision="selective_int8",
+        vocab_type="arpabet",
+        license="Apache-2.0",
+        notes="Fine-tuned on Educa VN-Kids v1-3000 + Speechocean762 (Stage 1 Warm-Start + Stage 2 Multi-Task Mini-GOPT)",
+    ),
+    ModelSpec(
         key="opengop_distilhubert_int8",
         display_name="OpenGOP DistilHuBERT (Selective INT8 + Mini-GOPT)",
         family="DistilHuBERT (2-layer SSL + GOPT)",

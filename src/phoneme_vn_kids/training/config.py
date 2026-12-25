@@ -125,9 +125,13 @@ class Stage2GoptConfig:
     loss_w_so762_phone: float = 1.0
     loss_w_so762_utt: float = 0.35
     loss_w_educa_utt: float = 0.25
-    loss_w_educa_weak_margin: float = 0.45
-    weak_margin_delta: float = 0.55
+    loss_w_educa_weak_margin: float = 0.35
+    loss_w_educa_good_floor: float = 0.45
+    weak_margin_delta: float = 0.50
     weak_phone_ceiling: float = 1.25
+    good_phone_floor: float = 1.75
+    high_score_utt_threshold: float = 8.5
+    high_score_phone_floor: float = 1.70
 
 
 @dataclass

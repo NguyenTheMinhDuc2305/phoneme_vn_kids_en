@@ -583,6 +583,7 @@ def train_stage2_gopt(
     educa_valid: List[TrainingSample],
     ckpt_mgr: CheckpointManager,
     tracker: WandbTracker,
+    reset_stage2: bool = False,
 ) -> Tuple[Path, Dict[str, float]]:
     """Train or resume Stage 2 (`MiniGoptScorer`) with periodic checkpointing & auto-resume."""
     s2 = cfg.stage2_gopt
@@ -643,7 +644,7 @@ def train_stage2_gopt(
     best_composite = -1.0
     best_metrics: Dict[str, float] = {}
 
-    if cfg.checkpoint.auto_resume:
+    if cfg.checkpoint.auto_resume and not reset_stage2:
         ptr = ckpt_mgr.get_latest_pointer("stage2_gopt")
         if ptr is not None:
             resumed = ckpt_mgr.download_checkpoint(
@@ -692,8 +693,12 @@ def train_stage2_gopt(
                 w_so762_utt=s2.loss_w_so762_utt,
                 w_educa_utt=s2.loss_w_educa_utt,
                 w_educa_weak_margin=s2.loss_w_educa_weak_margin,
+                w_educa_good_floor=s2.loss_w_educa_good_floor,
                 margin_delta=s2.weak_margin_delta,
                 weak_ceiling=s2.weak_phone_ceiling,
+                good_floor=s2.good_phone_floor,
+                high_score_utt_threshold=s2.high_score_utt_threshold,
+                high_score_phone_floor=s2.high_score_phone_floor,
             )
             optimizer.zero_grad(set_to_none=True)
             loss.backward()

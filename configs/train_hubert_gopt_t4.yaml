@@ -86,9 +86,13 @@ stage2_gopt:
   loss_w_so762_phone: 1.0
   loss_w_so762_utt: 0.35
   loss_w_educa_utt: 0.25
-  loss_w_educa_weak_margin: 0.45
-  weak_margin_delta: 0.55             # Enforce score(good_phone) - score(weak_phone) >= 0.55
+  loss_w_educa_weak_margin: 0.35
+  loss_w_educa_good_floor: 0.45       # Pull good & high-score Educa phones up so scale spans full 0..2
+  weak_margin_delta: 0.50             # Enforce score(good_phone) - score(weak_phone) >= 0.50
   weak_phone_ceiling: 1.25            # Push feedback-flagged weak phones <= 1.25 / 2.0
+  good_phone_floor: 1.75              # Pull feedback-praised good phones >= 1.75 / 2.0 (87.5/100)
+  high_score_utt_threshold: 8.5       # Educa score >= 85/100 -> non-weak phones >= 1.70 / 2.0
+  high_score_phone_floor: 1.70
 
 export_onnx:
   enabled: true
